@@ -1,0 +1,7 @@
+{
+  "name": "typst",
+  "version": "0.3.0",
+  "description": "Draw LaTeX math and ```typst code blocks as typeset output in the desktop app, with buttons that copy the source",
+  "author": { "name": "philosolog" },
+  "repository": "https://github.com/philosolog/claude-typst"
+}
