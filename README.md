@@ -67,4 +67,8 @@ claude plugin validate .
 claude plugin test .
 ```
 
+## License
+
+[MIT](LICENSE)
+
 This is an independent project. It is not made or endorsed by Typst or Anthropic.
