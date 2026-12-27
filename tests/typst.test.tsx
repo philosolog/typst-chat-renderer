@@ -151,3 +151,17 @@ test('drops web links but keeps glyphs and pictures', async ($, on) => {
   expect(drawn).toContain('data:image/png')
   await ui.unmount()
 })
+
+test('tells Claude what is drawn, even before the desktop app attaches', async ($, on) => {
+  let entrypoint = 'claude-desktop'
+  on('env.get', (_, e) => ({ value: e.name === 'CLAUDE_CODE_ENTRYPOINT' ? entrypoint : '/home/me' }))
+  on('fs.exists', () => ({ value: false }))
+  on('prompt.compose', () => ({ sections: [] }))
+  const facts = { model: 'claude-opus-5-6', promptModel: 'claude-opus-5-6', tools: [], outputStyle: null, traits: [] }
+  const ids = async (surfaces: ('desktop' | 'terminal')[]) => (await $.prompt.compose({ ...facts, surfaces })).sections.map(s => s.id)
+  const note = ['typst-chat-renderer:rendering']
+  expect(await ids([])).toEqual(note)
+  entrypoint = 'cli'
+  expect(await ids(['desktop'])).toEqual(note)
+  expect(await ids(['terminal'])).toEqual([])
+})

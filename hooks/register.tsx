@@ -164,7 +164,10 @@ export const register: Register = (on, options) => {
 
   on('prompt.compose', async ($, e, next) => {
     const composed = await next(e)
-    if (!e.surfaces.includes('desktop')) return composed
+    // The app attaches after the session starts, often too late for the first
+    // prompt, which then stands for the whole conversation. So its launch counts too.
+    const isDesktop = e.surfaces.includes('desktop') || (await $.env.get('CLAUDE_CODE_ENTRYPOINT')) === 'claude-desktop'
+    if (!isDesktop) return composed
     const { root, preamble } = await readSlot($, folder)
     const text = preamble
       ? `${NOTE}\nEvery \`\`\`typst block is compiled after the user's preamble, so use what it defines and do not repeat it in the block. Its "/" is ${root}, where you can look up its functions:\n${preamble}`
