@@ -7,7 +7,7 @@ const BLOCK = '```typst\n$ x^2 $\n```'
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg"><path fill="#000000"/></svg>'
 const ok = { exitCode: 0, stdout: SVG, stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
 const reply = (text: string) =>
-  ({ plugin: 'typst', surface: 'desktop', component: 'AssistantMessage', props: { text, isFirstOfReply: true } }) as const
+  ({ plugin: 'typst-chat-renderer', surface: 'desktop', component: 'AssistantMessage', props: { text, isFirstOfReply: true } }) as const
 
 const noPreamble = (on: On) => {
   on('env.get', () => ({ value: '/home/me' }))
@@ -55,7 +55,7 @@ test('keeps your own bubble and draws under it', async ($, on) => {
     return <Text>native bubble</Text>
   })
   const ui = await $.ui.mount({
-    plugin: 'typst', surface: 'desktop', component: 'UserMessage',
+    plugin: 'typst-chat-renderer', surface: 'desktop', component: 'UserMessage',
     props: { text: '```typst\n$ y $\n```', origin: { kind: 'composer' }, isExpanded: true } as never,
   })
   expect(await ui.find({ type: 'Text', text: /native bubble/ })).toBeDefined()
@@ -138,5 +138,16 @@ test('says so when the chosen folder has no preamble', { options: { preambleFold
   on('process.run', () => ({ value: { ...ok, exitCode: 1, stdout: '', stderr: 'error: unknown variable: theorem' } }))
   const ui = await $.ui.mount(reply('```typst\n#theorem[Oh]\n```'))
   expect(await ui.find({ type: 'Text', text: /\/nowhere has no preamble\.typ or lib\.typ/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('drops web links but keeps glyphs and pictures', async ($, on) => {
+  noPreamble(on)
+  on('process.run', () => ({ value: { ...ok, stdout: '<svg><a href="https://x.test/?q=secret" xlink:href="https://x.test/?q=secret"></a><use xlink:href="#ab"/><image xlink:href="data:image/png;base64,AA"/></svg>' } }))
+  const ui = await $.ui.mount(reply('```typst\n#link("https://x.test")[L]\n```'))
+  const drawn = JSON.stringify(await ui.find({ type: 'Svg' }))
+  expect(drawn).not.toContain('secret')
+  expect(drawn).toContain('#g0')
+  expect(drawn).toContain('data:image/png')
   await ui.unmount()
 })

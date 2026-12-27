@@ -1,5 +1,5 @@
 {
-  "name": "claude-typst",
+  "name": "typst-chat-renderer",
   "owner": { "name": "philosolog" },
-  "plugins": [{ "name": "typst", "source": "./" }]
+  "plugins": [{ "name": "typst-chat-renderer", "source": "./" }]
 }

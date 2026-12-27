@@ -1,4 +1,4 @@
-# Typst and LaTeX for Claude Code
+# Typst Chat Renderer
 
 A Claude Code mod that draws math in the Code tab of the Claude desktop app:
 
@@ -16,17 +16,17 @@ You need [Typst](https://github.com/typst/typst#installation) on your computer, 
 At the prompt of a terminal session:
 
 ```
-/plugin install typst --marketplace philosolog/claude-typst
+/plugin install typst-chat-renderer --marketplace philosolog/typst-chat-renderer
 ```
 
 From a shell:
 
 ```sh
-claude plugin marketplace add philosolog/claude-typst
-claude plugin install typst@claude-typst
+claude plugin marketplace add philosolog/typst-chat-renderer
+claude plugin install typst-chat-renderer@typst-chat-renderer
 ```
 
-In the desktop app, click + next to the prompt box, then Plugins, Add marketplace with `philosolog/claude-typst`, then Add plugin.
+In the desktop app, click + next to the prompt box, then Plugins, Add marketplace with `philosolog/typst-chat-renderer`, then Add plugin.
 
 ## Use your own preamble
 
@@ -48,7 +48,7 @@ The preamble does not apply to LaTeX math.
 
 ## Limits
 
-- Desktop app only. A terminal shows the source.
+- Desktop app only, on macOS or Linux. A terminal shows the source.
 - Typst is drawn in code blocks, not in the line.
 - LaTeX in tables and quotes stays as source, and so does what mitex does not support, such as TikZ and `\ce`.
 - A block can produce one page.
@@ -56,7 +56,7 @@ The preamble does not apply to LaTeX math.
 
 ## What it runs
 
-Each drawing runs your own `typst compile`, limited to 10 seconds. Replies can be shaped by text Claude reads, so blocks are treated as untrusted: they can read only your preamble folder, or an empty folder if you have no preamble. Keep nothing private in it. Typst downloads `@preview` packages on first use.
+Each drawing runs your own `typst compile`, stopped when it uses more than 512 MB of memory or about 10 seconds. At most four run at once. Replies can be shaped by text Claude reads, so blocks are treated as untrusted: `typst` blocks can read only your preamble folder, or an empty folder if you have no preamble, and LaTeX can read no files of yours. Shortcuts (symlinks) in the preamble folder are followed. Links in a drawing are removed. Keep nothing private in that folder. Typst downloads `@preview` packages on first use.
 
 The mod also adds a short note to Claude's system prompt, saying what is drawn. The note includes your preamble.
 
@@ -66,3 +66,5 @@ The mod also adds a short note to Claude's system prompt, saying what is drawn. 
 claude plugin validate .
 claude plugin test .
 ```
+
+This is an independent project. It is not made or endorsed by Typst or Anthropic.

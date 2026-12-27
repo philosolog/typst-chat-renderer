@@ -6,13 +6,36 @@ type Kind = 'typst' | 'latex' | 'inline'
 type Rendered = { svg: string } | { error: string }
 type Slot = { root: string; preamble: string; hint?: string }
 
+// A block can be hostile, and one can fill gigabytes in under a second. macOS
+// ignores `ulimit -v`, so a watchdog stops Typst past 512 MB or about 10 seconds.
+// It outlives this shell, so Typst is stopped even if the app kills the shell.
 // The app started from the Dock may not have Homebrew on its PATH.
-const TYPST = ['typst', '/opt/homebrew/bin/typst', '/usr/local/bin/typst']
+const COMPILE = `
+PATH=$PATH:/opt/homebrew/bin:/usr/local/bin
+exec 3<&0
+typst compile "$@" <&3 &
+pid=$!
+(
+  i=0
+  while [ $i -lt 180 ]; do
+    kill -0 $pid || exit
+    [ "$(ps -o rss= -p $pid)" -gt 524288 ] && break
+    sleep 0.05
+    i=$((i + 1))
+  done
+  kill -9 $pid
+) >/dev/null 2>&1 3<&- &
+wait $pid
+code=$?
+[ $code -eq 137 ] && echo 'error: stopped, as it used too much memory or time' >&2
+exit $code`
+const MAX_AT_ONCE = 4
 const MAX_SVG_CHARS = 131072
 // The desktop app silently drops a drawing of roughly 250,000 characters.
 const MAX_MESSAGE_CHARS = 230_000
 const NBSP = '\u00a0'
 const DEFAULT_FOLDER = '~/.claude/typst'
+const EMPTY_FOLDER = '/var/empty'
 
 const PAGE = '#set page(width: auto, height: auto, margin: 4pt, fill: none)\n'
 // Shrinks to fit a formula, wraps prose at 16cm. Measured within the 16cm, as
@@ -48,7 +71,7 @@ async function readSlot($: EngineInterface, folder: string): Promise<Slot> {
   // A Typst package's own folder works as it is.
   if (await has('lib.typ')) return { root, preamble: '#import "/lib.typ": *\n' }
   const hint = folder === DEFAULT_FOLDER ? '' : `hint: the preamble folder ${root} has no preamble.typ or lib.typ`
-  return { root: '/var/empty', preamble: '', hint }
+  return { root: EMPTY_FOLDER, preamble: '', hint }
 }
 
 function documentsFor(kind: Kind, source: string, preamble: string): string[] {
@@ -58,17 +81,20 @@ function documentsFor(kind: Kind, source: string, preamble: string): string[] {
   return [PAGE + MITEX + (kind === 'latex' ? `#${eq}` : `#let eq = ${eq}\n${INLINE_BODY}`)]
 }
 
+let running = 0
+const waiting: (() => void)[] = []
+
 async function run($: EngineInterface, root: string, stdin: string, flags: string[]) {
-  let failure: unknown
-  for (const bin of TYPST) {
-    try {
-      return await $.process.run([bin, 'compile', '--root', root, ...flags, '--format', 'svg', '-', '-'], { stdin, timeoutMs: 10_000 })
-    } catch (error) {
-      failure = error
-      if (/time|kill/i.test(String(error))) break
-    }
+  if (running < MAX_AT_ONCE) running++
+  else await new Promise<void>(resolve => waiting.push(resolve))
+  try {
+    return await $.process.run(['/bin/sh', '-c', COMPILE, 'sh', '--root', root, ...flags, '--format', 'svg', '-', '-'], { stdin, timeoutMs: 20_000 })
+  } finally {
+    // The next in line takes over this place.
+    const next = waiting.shift()
+    if (next) next()
+    else running--
   }
-  throw failure
 }
 
 // Formulas share one message's size limit, so each is made about half as long.
@@ -91,10 +117,13 @@ async function compile($: EngineInterface, kind: Kind, source: string, slot: Slo
   // Skipping the system fonts takes a formula from 135 ms to 15 ms. Only
   // text such as Japanese needs them.
   const flags = kind !== 'typst' && /^[\x00-\x7f]*$/.test(source) ? ['--ignore-system-fonts'] : []
-  let out = await run($, slot.root, first!, flags)
-  if (unfitted && out.stderr.includes('not allowed inside of containers')) out = await run($, slot.root, unfitted, flags)
+  // LaTeX can carry Typst code through mitex and needs no files of the person's.
+  const root = kind === 'typst' ? slot.root : EMPTY_FOLDER
+  let out = await run($, root, first!, flags)
+  if (unfitted && out.stderr.includes('not allowed inside of containers')) out = await run($, root, unfitted, flags)
   // Thrown, so that it is tried again: the network may be back.
-  if (out.stderr.includes('failed to download')) throw new Error('a Typst package could not be downloaded')
+  if (out.exitCode !== 0 && /failed to download|downloading/.test(out.stderr)) throw new Error('a Typst package could not be downloaded')
+  if (out.exitCode === 127) throw new Error('Typst is not installed')
   if (out.exitCode !== 0) {
     const lines = out.stderr.split('\n').filter(line => /^\s*(error:|= hint:|hint:)/.test(line))
     if (kind === 'typst' && slot.hint) lines.push(slot.hint)
@@ -106,6 +135,8 @@ async function compile($: EngineInterface, kind: Kind, source: string, slot: Slo
   const isMonochrome = !/(fill|stroke)="#(?!([0-9a-f]{2})\2\2([0-9a-f]{2})?")/.test(out.stdout)
   const paper = isMonochrome ? '[fill="#ffffff"]{fill:#262624}' : ''
   const svg = shrink(out.stdout)
+    // A link could carry text of the preamble folder to a website.
+    .replace(/ (xlink:)?href="(?!#|data:image\/)[^"]*"/g, '')
     .replace(/(fill|stroke)="#000000([0-9a-f]{2})?"/g, (_, paint: string, alpha?: string) =>
       alpha ? `${paint}="currentColor" ${paint}-opacity="${(parseInt(alpha, 16) / 255).toFixed(2)}"` : `${paint}="currentColor"`)
     .replace(/(<svg[^>]*>)/, `$1<style>svg{color:#1f1f1e}@media(prefers-color-scheme:dark){svg{color:#ececea}${paper}}</style>`)
@@ -138,7 +169,7 @@ export const register: Register = (on, options) => {
     const text = preamble
       ? `${NOTE}\nEvery \`\`\`typst block is compiled after the user's preamble, so use what it defines and do not repeat it in the block. Its "/" is ${root}, where you can look up its functions:\n${preamble}`
       : NOTE
-    return { sections: [...composed.sections, { id: 'typst:rendering', text, scope: 'session' as const }] }
+    return { sections: [...composed.sections, { id: 'typst-chat-renderer:rendering', text, scope: 'session' as const }] }
   })
 
   on('ui.render', { component: ['AssistantMessage', 'UserMessage'] }, async ($, e, next) => {
