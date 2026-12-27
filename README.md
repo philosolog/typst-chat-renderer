@@ -30,17 +30,18 @@ In the desktop app, click + next to the prompt box, then Plugins, Add marketplac
 
 ## Use your own preamble
 
-Put a preamble in `~/.claude/typst/preamble.typ`. Every `typst` block is compiled after it, while the copy button still copies the block alone, so you can paste it into a document that has the same preamble.
+Every `typst` block can be compiled after a preamble of yours, so your own functions, theorem styles and packages work in the chat. The copy button still copies the block alone, so you can paste it into a document that has the same preamble.
 
-In the preamble, `/` is `~/.claude/typst`. To use a package you keep elsewhere, link it into that folder:
+Choose the folder in the mod's **Preamble folder** setting. The mod uses the first of these that it finds there:
 
-```sh
-mkdir -p ~/.claude/typst
-ln -s ~/path/to/my-preamble ~/.claude/typst/preamble
-```
+1. `preamble.typ`, whose text goes before each block.
+2. `lib.typ`, imported as `#import "/lib.typ": *`. This lets you choose a Typst package's folder as it is.
+
+The default folder is `~/.claude/typst`. In a block and in the preamble, `/` is the folder you chose. For example, this `preamble.typ` loads a package from a `mystyle` subfolder and applies its theme:
 
 ```typ
-#import "/preamble/lib.typ": *
+#import "/mystyle/lib.typ": *
+#show: theme
 ```
 
 The preamble does not apply to LaTeX math.
@@ -55,7 +56,7 @@ The preamble does not apply to LaTeX math.
 
 ## What it runs
 
-Each drawing runs your own `typst compile`, limited to 10 seconds. Replies can be shaped by text Claude reads, so blocks are treated as untrusted: they can read only `~/.claude/typst`, or an empty folder if you have no preamble. Keep nothing private there. Typst downloads `@preview` packages on first use.
+Each drawing runs your own `typst compile`, limited to 10 seconds. Replies can be shaped by text Claude reads, so blocks are treated as untrusted: they can read only your preamble folder, or an empty folder if you have no preamble. Keep nothing private in it. Typst downloads `@preview` packages on first use.
 
 The mod also adds a short note to Claude's system prompt, saying what is drawn. The note includes your preamble.
 

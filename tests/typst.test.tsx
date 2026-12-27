@@ -118,3 +118,25 @@ test('compiles after the preamble, reads only its folder, and copies the block a
   expect(copied).toBe('#theorem[Hi]')
   await ui.unmount()
 })
+
+test('uses the folder the person chose, and a package folder as it is', { options: { preambleFolder: '~/notes/mine/' } }, async ($, on) => {
+  let ran = { root: '', stdin: '' }
+  on('env.get', () => ({ value: '/home/me' }))
+  on('fs.exists', (_, e) => ({ value: e.path === '/home/me/notes/mine/lib.typ' }))
+  on('process.run', (_, e) => {
+    ran = { root: e.argv[e.argv.indexOf('--root') + 1]!, stdin: JSON.stringify(e) }
+    return { value: ok }
+  })
+  const ui = await $.ui.mount(reply('```typst\n#theorem[Yo]\n```'))
+  expect(ran.root).toBe('/home/me/notes/mine')
+  expect(ran.stdin).toContain('/lib.typ')
+  await ui.unmount()
+})
+
+test('says so when the chosen folder has no preamble', { options: { preambleFolder: '/nowhere' } }, async ($, on) => {
+  noPreamble(on)
+  on('process.run', () => ({ value: { ...ok, exitCode: 1, stdout: '', stderr: 'error: unknown variable: theorem' } }))
+  const ui = await $.ui.mount(reply('```typst\n#theorem[Oh]\n```'))
+  expect(await ui.find({ type: 'Text', text: /\/nowhere has no preamble\.typ or lib\.typ/ })).toBeDefined()
+  await ui.unmount()
+})

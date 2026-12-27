@@ -1,7 +1,17 @@
 {
   "name": "typst",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Draw LaTeX math and ```typst code blocks as typeset output in the desktop app, with buttons that copy the source",
-  "author": { "name": "philosolog" },
-  "repository": "https://github.com/philosolog/claude-typst"
+  "author": {
+    "name": "philosolog"
+  },
+  "repository": "https://github.com/philosolog/claude-typst",
+  "userConfig": {
+    "preambleFolder": {
+      "type": "directory",
+      "title": "Preamble folder",
+      "description": "Every typst block is compiled after the preamble.typ in this folder, or after its lib.typ if there is none, such as a Typst package. Blocks can read every file in the folder, so keep nothing private there.",
+      "default": "~/.claude/typst"
+    }
+  }
 }

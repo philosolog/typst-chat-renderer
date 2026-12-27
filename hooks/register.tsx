@@ -4,7 +4,7 @@ import { split, type Atom, type Line } from './split'
 
 type Kind = 'typst' | 'latex' | 'inline'
 type Rendered = { svg: string } | { error: string }
-type Slot = { root: string; preamble: string }
+type Slot = { root: string; preamble: string; hint?: string }
 
 // The app started from the Dock may not have Homebrew on its PATH.
 const TYPST = ['typst', '/opt/homebrew/bin/typst', '/usr/local/bin/typst']
@@ -12,6 +12,7 @@ const MAX_SVG_CHARS = 131072
 // The desktop app silently drops a drawing of roughly 250,000 characters.
 const MAX_MESSAGE_CHARS = 230_000
 const NBSP = '\u00a0'
+const DEFAULT_FOLDER = '~/.claude/typst'
 
 const PAGE = '#set page(width: auto, height: auto, margin: 4pt, fill: none)\n'
 // Shrinks to fit a formula, wraps prose at 16cm. Measured within the 16cm, as
@@ -38,13 +39,16 @@ const NOTE =
   'To show Typst source without drawing it, use a ```text block.'
 
 // Typst reads files only under --root, and replies can be shaped by untrusted
-// text. So the root is the person's own ~/.claude/typst, which holds just
-// what they put there, or else a folder that is always empty.
-async function readSlot($: EngineInterface): Promise<Slot> {
-  const root = `${await $.env.get('HOME')}/.claude/typst`
-  const file = `${root}/preamble.typ`
-  if (!(await $.fs.exists(file).catch(() => false))) return { root: '/var/empty', preamble: '' }
-  return { root, preamble: `${await $.fs.read(file)}\n` }
+// text. So the root is the folder the person chose, or else one that is
+// always empty.
+async function readSlot($: EngineInterface, folder: string): Promise<Slot> {
+  const root = folder.replace(/^~(?=\/|$)/, (await $.env.get('HOME')) ?? '~').replace(/(.)\/+$/, '$1')
+  const has = (name: string) => $.fs.exists(`${root}/${name}`).catch(() => false)
+  if (await has('preamble.typ')) return { root, preamble: `${await $.fs.read(`${root}/preamble.typ`)}\n` }
+  // A Typst package's own folder works as it is.
+  if (await has('lib.typ')) return { root, preamble: '#import "/lib.typ": *\n' }
+  const hint = folder === DEFAULT_FOLDER ? '' : `hint: the preamble folder ${root} has no preamble.typ or lib.typ`
+  return { root: '/var/empty', preamble: '', hint }
 }
 
 function documentsFor(kind: Kind, source: string, preamble: string): string[] {
@@ -93,6 +97,7 @@ async function compile($: EngineInterface, kind: Kind, source: string, slot: Slo
   if (out.stderr.includes('failed to download')) throw new Error('a Typst package could not be downloaded')
   if (out.exitCode !== 0) {
     const lines = out.stderr.split('\n').filter(line => /^\s*(error:|= hint:|hint:)/.test(line))
+    if (kind === 'typst' && slot.hint) lines.push(slot.hint)
     return { error: lines.join('\n') || 'Typst failed without an error message.' }
   }
   // Default black ink follows the light or dark theme; other colors stay.
@@ -110,7 +115,7 @@ async function compile($: EngineInterface, kind: Kind, source: string, slot: Slo
 const cache = new Map<string, Promise<Rendered>>()
 
 function render($: EngineInterface, kind: Kind, source: string, slot: Slot): Promise<Rendered> {
-  const key = `${kind}\n${kind === 'typst' ? slot.preamble : ''}\n${source}`
+  const key = `${kind}\n${kind === 'typst' ? slot.root + slot.preamble : ''}\n${source}`
   let result = cache.get(key)
   if (!result) {
     result = compile($, kind, source, slot).catch(error => {
@@ -123,11 +128,13 @@ function render($: EngineInterface, kind: Kind, source: string, slot: Slot): Pro
   return result
 }
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  const folder = String(options.preambleFolder || DEFAULT_FOLDER)
+
   on('prompt.compose', async ($, e, next) => {
     const composed = await next(e)
     if (!e.surfaces.includes('desktop')) return composed
-    const { root, preamble } = await readSlot($)
+    const { root, preamble } = await readSlot($, folder)
     const text = preamble
       ? `${NOTE}\nEvery \`\`\`typst block is compiled after the user's preamble, so use what it defines and do not repeat it in the block. Its "/" is ${root}, where you can look up its functions:\n${preamble}`
       : NOTE
@@ -145,7 +152,7 @@ export const register: Register = on => {
       if (piece.kind !== 'rich') return [[piece.kind, piece.text]]
       return piece.lines.flatMap(l => l.words.flatMap(w => w.atoms.flatMap((a): [Kind, string][] => (a.kind === 'math' ? [['inline', a.tex]] : []))))
     })
-    const slot = await readSlot($)
+    const slot = await readSlot($, folder)
     const results = new Map(await Promise.all(wanted.map(async ([kind, source]) => [`${kind}\n${source}`, await render($, kind, source, slot)] as const)))
     let room = MAX_MESSAGE_CHARS - 4 * e.props.text.length
     const take = (kind: Kind, source: string): Rendered => {
