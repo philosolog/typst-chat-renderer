@@ -1,6 +1,6 @@
 {
   "name": "typst-chat-renderer",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Draw LaTeX math and ```typst code blocks as typeset output in the desktop app, with buttons that copy the source",
   "author": {
     "name": "philosolog"
